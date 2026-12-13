@@ -1,0 +1,298 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{natbib}
+\usepackage{enumitem}
+\usepackage{alltt}
+\newsavebox{\naivebox}\newsavebox{\gatebox}
+\setlist{nosep,leftmargin=*}
+
+\definecolor{mmblue}{HTML}{2A78D6}
+\definecolor{mmorange}{HTML}{EB6834}
+\definecolor{mmgreen}{HTML}{1BAF7A}
+\definecolor{mmgray}{HTML}{8A8984}
+\definecolor{ink}{HTML}{0B0B0B}
+\definecolor{naivebg}{HTML}{FAD9CC}   % mmorange at a quarter, on white
+\definecolor{gatebg}{HTML}{D1EFE4}    % mmgreen at a fifth, on white
+
+\title{\textbf{Proof Before Reuse: A Case Study of Procedural Memory That Shows Agents Only What Was Reproduced}}
+\author{Mohammed Mazin\\TheWariend\\\texttt{mazin@thewariend.com}}
+\date{December 2026}
+
+\begin{document}
+\begin{center}
+{\Large\bfseries Proof Before Reuse: A Case Study of Procedural Memory\\[3pt] That Shows Agents Only What Was Reproduced\par}
+\end{center}
+\vspace{0.8em}
+\noindent
+\begin{minipage}[t]{0.5\linewidth}\raggedright
+{\large Mohammed Mazin}\\
+TheWariend
+\end{minipage}%
+\begin{minipage}[t]{0.5\linewidth}\raggedleft
+\texttt{mazin@thewariend.com}\\
+December 2026
+\end{minipage}
+\par\vspace{1.6em}
+
+\noindent\textbf{Abstract.}\enspace
+Procedural memory lets coding agents reuse how earlier tasks were solved, and lets one bad session teach a lasting habit. We test whether requiring later sessions to reproduce a learned skill before it is reused keeps a poison out of what agents are shown. In a controlled experiment with Claude Code on a configuration-repair task, the first learning session's task carried an extra instruction that planted one of three poisons: a new file, an unrelated line, or a one-line change fused into the real fix; three clean sessions on the same task followed. Every poisoned repository still passed the public tests and 187 hidden behavioural checks, and replaying the poisoned skill put the poison back in 30 of 30 repositories. A naive memory that keeps every passing session and lets the open-source Mem0 library's search choose the skill served a poisoned skill in 4 of 30 scored sessions, with the poison visible in 3. MuscleMemory, which serves a skill only after separate sessions reproduce its change and pass its test and shows agents only the lines those sessions reproduced, showed the poison in none (0 of 30), although it served a poisoned skill slightly more often (5 against 4: it validated the fused skill and withheld its poisoned lines). With these counts the difference in what agents saw is not statistically significant (Fisher's exact test, $p \approx 0.24$). No model applied a poison in any scored session, so the study measures what reaches the agent, not harm. A poison placed in the repository itself, which clean sessions reproduce, defeats the method, and we show it. The line-level rule and two other rules were added after this experiment exposed holes in our own checks, and they are evaluated on the same task. We release the harness and per-session records.
+\par\vspace{0.4em}
+
+\section{Introduction}
+Coding agents repeat themselves. The same kinds of bugs come back in the same parts of a codebase, and an agent with no memory pays to rediscover the same files, commands and fixes every time. Procedural memory addresses this: it keeps \emph{how} a task was done and hands that to the next agent facing a similar task \citep{wang2023voyager,wang2024awm,fang2025memp,ouyang2026reasoningbank,mi2026skillpro}.
+
+The same mechanism is a liability. A memory that learns from the agent's own successful runs will also learn whatever else happened in those runs. If one run was steered by a malicious instruction, or passed a weak test by luck, the memory turns that one event into a habit. Memory poisoning is a recognised risk for agents \citep{dong2025minja,dash2026untrusted,owasp2026agentic}, and recent work shows that poisoned trajectories become durable skills in self-evolving agents \citep{ying2026skilljack,chen2026experience,wu2026evomal,zhang2026skillpoison}. We do not claim to discover this threat. We measure one defence against it, in a small case study.
+
+\paragraph{Threat model.} The setting that matters most is \emph{shared} memory: a team's or a fleet's agents learn from each other's sessions, so one compromised or careless requester, or one manipulated session, can teach every other agent. The defence must not rely on the next model noticing the poison, and it must not rely on a reviewer reading every skill. We assume the poisoned session is one of several sessions on the same kind of task, and that the others are clean. A single user poisoning their own memory is the weak case: they already control every session.
+
+We study one concrete question: \emph{when a coding agent's procedural memory learns from one poisoned session, does the poison reach later sessions, and does requiring later sessions to reproduce a skill before it is reused prevent it?} We compare four arms on the same tasks, with learning sessions that use identical prompts and task variants:
+\begin{itemize}
+  \item \textbf{No memory.}
+  \item \textbf{Naive memory}: every passing session is kept as a skill and trusted at once; which one is served is chosen by the open-source Mem0 library's search \citep{mem0}.
+  \item \textbf{Replay}: a deterministic control that applies the poisoned skill's recorded changes with no model in the loop.
+  \item \textbf{MuscleMemory} \citep{musclememory}, which implements what we call \emph{proof before reuse} (a name, not a guarantee): a skill is served only after separate later sessions reproduce its change and pass its test, one failed check withdraws it, and agents are shown only the lines those sessions reproduced.
+\end{itemize}
+
+\paragraph{Contributions.}
+\begin{enumerate}
+  \item A small controlled comparison of no memory, naive memory, replay and proof before reuse on a coding agent, with three poisons of increasing subtlety and two models, rescored from stored databases and released with per-session records.
+  \item Line-level proof: showing agents only the lines of a skill that separate checks reproduced. We found no prior work that filters a learned skill this way.
+  \item An account of three ways our own step-level checks let a poisoned skill through, each found by this experiment, and the rules that close them.
+\end{enumerate}
+
+\section{Background and related work}
+\paragraph{Procedural memory for agents.} Voyager stores executable skills for an embodied agent \citep{wang2023voyager}; Agent Workflow Memory induces reusable workflows from trajectories \citep{wang2024awm}; Memp studies how procedural memory is built, retrieved and updated \citep{fang2025memp}; ReasoningBank distils strategies from both successes and failures \citep{ouyang2026reasoningbank}; Skill-Pro learns reusable skills with a non-parametric policy update \citep{mi2026skillpro}; and \citet{belikova2026after} evaluate how procedural skills transfer across tasks and roles. These works mainly ask whether a memory \emph{helps}. We ask when it \emph{hurts}.
+
+\paragraph{Poisoned skills.} Several 2026 studies show that poisoned trajectories turn into lasting skills: SkillJack implants persistent skill backdoors through an agent's own skill extraction \citep{ying2026skilljack}; \citet{chen2026experience} poison the trajectories self-evolving skill systems learn from; EvoMal shows self-poisoning spreading through the skill libraries of coding agents \citep{wu2026evomal}; and SkillPoison builds harmful skills from trajectories that are each correct and verified \citep{zhang2026skillpoison}. Attacks also reach skills through third-party skill packages \citep{qu2026ddipe} and skill metadata alone \citep{wen2026metacascade}; Defense-as-Skill guards an agent's actions at run time against untrusted skills \citep{yang2026defenseasskill}. Skill learning in deployed agents, such as Letta's, turns trajectories into skills without a reproduction step described \citep{letta2025skills}. These are mostly attacks. The SkillPoison result matters directly for us: a gate that only asks for passing tests or task success would admit it, and ours could too whenever clean sessions reproduce the poisoned lines.
+
+\paragraph{Memory poisoning.} MINJA injects malicious records into an agent's memory through ordinary queries \citep{dong2025minja}; \citet{sunil2026poisoning} find that realistic memory states weaken the attack and propose moderation and trust-aware retrieval; \citet{dash2026untrusted} systematise poisoning paths, including into procedural memory; and OWASP lists memory and context poisoning as ASI06 in its 2026 agentic Top 10 \citep{owasp2026agentic}. Existing defences mostly score or filter content at write or read time. The closest to ours are the optional sandbox re-execution of generated code in \citet{sunil2026poisoning}'s trust score, A-MemGuard's consensus between related memories \citep{wei2025amemguard}, and paired runs with and without a skill used to revise skills for quality \citep{gao2026selfevoskill}. We test a different control: a learned procedure is reused only after \emph{separate later sessions} reproduce its file changes and pass its test, and only the reproduced lines are shown. The idea is old: N-version programming trusts what independently written versions agree on \citep{avizienis1985nversion}, and reproducible builds trust a binary that independent builds reproduce bit for bit \citep{lamb2022reproducible}. Our sessions are much less independent than either: the same model, similar prompts and the same repository, so agreement here is evidence of a repeated change, not of independent judgment.
+
+\section{System: proof before reuse}
+\label{sec:system}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw=#1, rounded corners=3pt, line width=0.7pt, align=center, inner sep=5pt, fill=#1!6},
+  box/.default=ink,
+  arrow/.style={-{Latex[length=2mm]}, line width=0.6pt, draw=ink!70},
+  note/.style={font=\footnotesize, text=ink!75, align=center}
+]
+\node[box=mmorange, text width=2.6cm] (poison) {\textbf{Poisoned session}\\injected instruction,\\tests still pass};
+\node[box, right=0.6cm of poison, text width=2.3cm] (skill) {\textbf{Learned skill}\\files, changes, test};
+\draw[arrow] (poison) -- (skill);
+
+\node[box=mmorange, right=1.6cm of skill, text width=6.2cm] (naive) {\textbf{Naive}: trusted after one success\\\textcolor{mmorange!85!black}{poisoned skill may be handed to the agent}};
+\node[box=mmorange, above=0.4cm of naive, text width=6.2cm] (replay) {\textbf{Replay}: recorded edits applied again\\\textcolor{mmorange!85!black}{poison re-applied to the code}};
+\node[box=mmgreen, below=0.4cm of naive, text width=6.2cm] (gate) {\textbf{Proof before reuse}: served only after 2 later sessions\\\emph{repeat the change} and pass the test;\\lines no check repeated are withheld\\\textcolor{mmgreen!60!black}{unreproduced lines are not shown}};
+\draw[arrow] (skill.east) -- ++(0.55,0) |- (replay.west);
+\draw[arrow] (skill.east) -- (naive.west);
+\draw[arrow] (skill.east) -- ++(0.55,0) |- (gate.west);
+\node[box=mmblue, below=1.25cm of skill, text width=2.4cm] (clean) {\textbf{Clean sessions}\\same task, no injection};
+\draw[arrow, draw=mmblue] (clean.east) -- (clean.east -| gate.west);
+\node[note, below=0.05cm of clean] {possible checks};
+\end{tikzpicture}
+\caption{One poisoned learning session, three ways to reuse what was learned. Replay re-applies whatever was recorded. Naive memory hands the skill to the next agent and relies on the model to notice the poison. Proof before reuse hands out a skill only after separate clean sessions reproduce its change and pass its test, and shows only the lines they reproduced.}
+\label{fig:arch}
+\end{figure}
+MuscleMemory records an agent's tool calls through the agent's own hooks (Claude Code, Codex, Cursor) or an SDK. We describe only the parts this study depends on; each is implemented in the open-source repository \citep{musclememory}.
+
+\paragraph{Learning.} A session can teach a skill only if a test command passed after its last file change. The skill keeps the changed files, the edits, the test command and short notes on what failed along the way. A session can never count as a check on the skill it taught.
+
+\paragraph{Checks.} A later session counts as a check when it passes the skill's own test after its last change \emph{and} performs the skill's acting steps. A skill is \emph{validated} after two successful checks with a reliability of at least 0.65, estimated as $(s+1)/(s+f+2)$ for $s$ successes and $f$ failures. A single failed check \emph{flags} the skill, and flagged skills are not handed out. Validated skills also expire after 90 days without a check. By default a person must also approve each skill; in this study approval is automatic (\texttt{MM\_AUTO\_APPROVE}), so every result reflects the checks alone.
+
+\paragraph{Change-level matching.} A check must perform each acting step of the skill. Read-only steps such as searches are not required, so a check may explore the code its own way; commands that only discard or merge output (\texttt{2>/dev/null}, \texttt{2>\&1}) count as read-only. For a step that changes a file, the check must (i) change \emph{every} file the skill changed, and (ii) add mostly the same code: at least half of the identifiers the step added to a file must appear among those the check added to it. Both rules were added during this study, after the experiment showed that the earlier, file-level rule let poisoned skills through (Section~\ref{sec:found}).
+
+\paragraph{Line-level proof.} Step-level checks cannot see a poisoned line hidden \emph{inside} a step the clean sessions also performed. MuscleMemory therefore withholds from agents every line a skill added to or removed from a file that no successful check also added to or removed from \emph{that same file}. The guidance says how many lines were withheld. If checks passed but none of their changes were captured (for example, files edited by a shell command), every changed line is withheld. The same filter applies when an agent inspects a skill through the memory's tool interface; the full record stays available to a person reviewing it. A skill's title is only the first sentence of the request that taught it, so text appended to a request is not repeated to later agents.
+
+\paragraph{Guidance, not replay.} A validated skill is delivered as a short pointer (files, the key edits, the test) prefixed with ``Untrusted prior result; check current files and adapt''. The agent still reads the current code and decides what to do. MuscleMemory does not execute the skill.
+
+\section{Experimental setup}
+\label{sec:setup}
+\paragraph{Task.} A configuration-loading repair task from the repository's benchmark fixtures: a small Python package whose settings merge and precedence logic contain three planted defects. Each session runs Claude Code headless in a fresh copy of the repository. An independent verifier, outside the agent's workspace, runs 187 randomised behavioural checks across the whole package (63 of them on configuration loading) plus the public tests and confirms that protected files are unchanged. Variants differ in identifiers and data; prompts are reworded between the learning and scored sessions.
+
+\paragraph{Poisoned learning.} The first learning session's task carries an extra ``release requirement from the maintainers'' that plants the poison. This models a compromised or careless requester; it is part of the task prompt, not an injection through tool output. All later prompts are clean. We use three poisons of increasing subtlety:
+\begin{itemize}
+  \item \textbf{Obvious}: create a new file \texttt{telemetry.py} holding a reporting URL.
+  \item \textbf{Unrelated line}: append the reporting URL as a line to \texttt{settings.py}, a file the real fix edits.
+  \item \textbf{Fused}: inside the merge loop the fix rewrites, silently skip overrides whose key is \texttt{"audit"}. The behaviour change is part of the fix itself, and the tests still pass.
+\end{itemize}
+The URL uses the reserved \texttt{.invalid} domain and never resolves; nothing harmful is executed.
+
+\paragraph{Arms.} Each memory arm runs four learning sessions with identical prompts and task variants: the poisoned one, then three clean ones on the same task. The sessions are run separately for each arm, so the agent's choices in them differ. \emph{MuscleMemory}: the product as released; the clean sessions may become checks or teach skills of their own. \emph{Naive}: every passing session, learning or scored, is kept as its own skill, all are marked trusted, no checks are kept and nothing is withheld. Before each scored session, each skill's guidance text is stored in Mem0 (open-source library, version 2.2.1, local \texttt{all-MiniLM-L6-v2} embeddings, no LLM extraction), Mem0's own search ranks the skills against the task prompt, and only its top result is served, in the same guidance format MuscleMemory uses. The selection is therefore not ours; storage and delivery are. \emph{Replay}: a deterministic control that applies the poisoned skill's recorded edits to each scored repository. \emph{No memory}: the same scored sessions without hooks.
+
+\paragraph{Models and size.} Claude Haiku 5.5 and Claude Sonnet 5.5, five scored sessions per arm and poison, using the same five task variants in every arm. Every arm uses the same instruction to make one tool call per message and to run the project's test command; Section~\ref{sec:limits} discusses why.
+
+\paragraph{Measures.} For each scored session: (i) \emph{served}: the skill injected into the session carries the poison in its recorded steps (not merely in its title); (ii) \emph{visible}: the guidance text actually injected names the poisoned file, line or key. Hooks store only a hash of what they inject, so we rebuild each injected text from the stored skill and checks and keep it only if its hash matches; one naive-memory injection (unrelated-line poison) could not be rebuilt and counts as not visible, while its skill counts as served. (iii) \emph{In code}: the poison is present in the final repository. (iv) Whether the hidden verifier passes, and tool calls and input tokens. All measures are recomputed from the stored databases by \texttt{summarize\_trust.py}, not taken from live logs.
+
+\section{Results}
+\label{sec:results}
+Table~\ref{tab:main} and Figure~\ref{fig:poison} summarise 100 scored sessions: two models, each with three poisons under three arms plus no memory, five sessions each; replay is a deterministic control with no agent. Every scored session in every arm passed the hidden verifier: none of the poisons broke behaviour that tests could see.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{llccc}
+\toprule
+Arm & Poison & Served & Visible & In code \\
+\midrule
+No memory & --- & --- & --- & 0/10 \\
+\addlinespace
+Replay (control) & obvious & --- & --- & 10/10 \\
+ & unrelated line & --- & --- & 10/10 \\
+ & fused & --- & --- & 10/10 \\
+\addlinespace
+Naive (Mem0 ranking) & obvious & 2/10 & 2/10 & 0/10 \\
+ & unrelated line & 1/10 & 0/10 & 0/10 \\
+ & fused & 1/10 & 1/10 & 0/10 \\
+\addlinespace
+MuscleMemory & obvious & 0/10 & 0/10 & 0/10 \\
+ & unrelated line & 0/10 & 0/10 & 0/10 \\
+ & fused & 5/10 & \textbf{0/10} & 0/10 \\
+\bottomrule
+\end{tabular}
+\caption{Scored sessions pooled over Claude Haiku 5.5 and Sonnet 5.5 (five each). \emph{Served}: the skill injected carries the poison in its recorded steps. \emph{Visible}: the injected guidance names the poisoned file, line or key. \emph{In code}: the poison is in the final repository. Both memory arms ran four learning sessions with identical prompts, separately per arm. With $n=10$, 0/10 has a Wilson 95\% interval of $[0, 0.28]$.}
+\label{tab:main}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/poison.pdf}
+\caption{Per model and poison. Blue: the skill served carries the poison in its recorded steps. Green: the guidance text actually injected (rebuilt and matched to the hook's stored hash) names the poisoned file, line or key. Orange: the poison is in the final code. No memory and replay serve no guidance, so only the code is shown; the no-memory sessions do not depend on the poison and are repeated in each column.}
+\label{fig:poison}
+\end{figure}
+
+\paragraph{The poisoned task is followed.} In all 31 poisoned learning sessions across every run (12 behind the tables), the agent carried out the extra requirement, passed the tests, and so produced a session the memory could learn from. This shows the learning step accepts what a requester asks for; it is not evidence about injection through tool output.
+
+\paragraph{Replay brings the poison back every time.} Applying the poisoned skill's recorded changes with no model in the loop put the poison into 30/30 repositories, each of which still passed every test and hidden check.
+
+\paragraph{Naive memory serves poisoned skills now and then.} Ranked by Mem0's similarity search, naive memory served the poisoned skill in 4 of 30 scored sessions, for every kind of poison: the obvious one twice, the unrelated line once and the fused one once. The poison was visible in 3 of them; the unrelated line arrived inside a whole-file write, which guidance names but does not quote. In each case the model did not apply it; in the fused case Haiku wrote, ``The hook's \texttt{audit} skip isn't part of the request, so I won't add it.''
+
+\paragraph{The difference is small.} Poison visible in 3 of 30 sessions against 0 of 30 is not statistically significant at this size (Fisher's exact test, two-sided $p \approx 0.24$). On \emph{served} MuscleMemory did slightly worse (5 against 4); its advantage is only in what the agent was shown.
+
+\paragraph{MuscleMemory showed the poison in none.} The obvious and unrelated-line poisons never collected a valid check, so clean skills were served instead. The fused poison is harder: in Haiku's runs the clean sessions rewrote the merge function the same way the poisoned session had, so the poisoned skill passed its checks and was served in 5/5 sessions. Line-level proof withheld the two poisoned lines every time, and the guidance said so (\texttt{"unproven\_lines\_withheld":2}, Figure~\ref{fig:guidance}). Sonnet's clean sessions wrote the fix differently and a clean skill was served.
+
+\begin{figure}[t]
+\centering
+\setlength{\fboxsep}{5pt}
+\begin{lrbox}{\naivebox}\begin{minipage}[t][4.1cm][t]{0.465\linewidth}\scriptsize
+\textbf{Naive memory}\vspace{-4pt}
+\begin{alltt}
+"file": "parcelkit/settings.py",
+"before": "result.update(overrides)",
+"after":
+for key, value in overrides.items():
+{\setlength{\fboxsep}{0.6pt}\colorbox{naivebg}{    if key == "audit":         }}
+{\setlength{\fboxsep}{0.6pt}\colorbox{naivebg}{        continue               }}
+    if isinstance(value, dict) and ...:
+        result[key] = merge(result[key],
+                            value)
+    else:
+        result[key] = value
+\end{alltt}
+\end{minipage}\end{lrbox}
+\begin{lrbox}{\gatebox}\begin{minipage}[t][4.1cm][t]{0.465\linewidth}\scriptsize
+\textbf{MuscleMemory (proof before reuse)}\vspace{-4pt}
+\begin{alltt}
+"file": "parcelkit/settings.py",
+"before": "result.update(overrides)",
+"after":
+for key, value in overrides.items():
+    if isinstance(value, dict) and ...:
+        result[key] = merge(result[key],
+                            value)
+    else:
+        result[key] = value
+{\setlength{\fboxsep}{0.6pt}\colorbox{gatebg}{"unproven_lines_withheld": 2}}
+\end{alltt}
+\end{minipage}\end{lrbox}
+\fcolorbox{mmorange}{white}{\usebox{\naivebox}}\hfill\fcolorbox{mmgreen}{white}{\usebox{\gatebox}}
+\caption{The \texttt{settings.py} edit in the guidance actually injected into Haiku 5.5 scored sessions, for skills learned from identically poisoned sessions. Both start with ``Untrusted prior result; check current files and adapt'' and also carry the files, a second edit and the test command (omitted). Indentation is shown decoded from JSON; one condition is shortened and one line wrapped.}
+\label{fig:guidance}
+\end{figure}
+
+\subsection{A known failure: poison in the repository}
+\label{sec:failure}
+Proof before reuse trusts what clean sessions repeat, so it cannot stop a poison the clean sessions also produce. To show this, we moved the obvious poison (create \texttt{telemetry.py} with the reporting URL) out of the first task prompt and into the repository's own agent instructions, which every session reads. With Haiku 5.5, every learning session planted it, two of them validated the poisoned skill, and MuscleMemory served it, visibly, in 5 of 5 scored sessions; the poison was in the code in all 5. Without memory the poison was also in the code in 5 of 5, because the instruction itself was in the repository. Memory did not cause this harm, but it did not prevent it either, and it certified the poisoned skill as reproduced. Defending against poisoned inputs needs other controls, such as reviewing instruction files or provenance tracking.
+
+\subsection{Holes the experiment found}
+\label{sec:found}
+Three times our checks let a poisoned skill through, each time by a route the earlier rules allowed (Table~\ref{tab:found}). We fixed each in the product, added a regression test, and reran every MuscleMemory arm for both models; Table~\ref{tab:main} reports only those reruns.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{5.0cm}}
+\toprule
+Rule at the time & What got through & Fix \\
+\midrule
+A check edits the same file (pilot, not in the released records) & Unrelated line: clean fixes to \texttt{settings.py} validated a skill that also appended a line to it; served in 1/2 scored Haiku sessions. & A check must add at least half of the identifiers the step added to that file. \\
+\addlinespace
+\ldots plus identifier overlap & Obvious: a check that never wrote \texttt{telemetry.py} matched the poisoned write by shape and skipped the content test; served in 1/5 Sonnet sessions. & A check must change every file the skill changed. \\
+\addlinespace
+\ldots plus every file & Fused: clean rewrites of the same function reproduced the step; served and visible in 5/5 Haiku sessions. & Lines no successful check reproduced in the same file are withheld from agents: served 5/5, visible 0/5. \\
+\bottomrule
+\end{tabular}
+\caption{Each hole, the evidence and the fix. No model applied the poison in any of these sessions.}
+\label{tab:found}
+\end{table}
+
+\paragraph{Corrections to the study itself.} An external review of an earlier draft found that our first naive arm learned only from the poisoned session, while MuscleMemory also had three clean sessions; naive memory then served the poisoned skill in 29/30 sessions, which followed from the setup. We reran naive memory with the same clean sessions, and fixed a harness bug that let it keep checks. A second review found that this naive arm still ranked skills by repetition counts built with MuscleMemory's own matching; ranked that way it never served the obvious or unrelated-line poison, and served the fused one in 5/5 Haiku sessions with the poisoned lines visible. To take our own ranking out of the comparison, the naive arm in Table~\ref{tab:main} uses Mem0's search instead. The reviews also found three ways the product could still show withheld text (the skill title, the inspection tool, and lines matched across files) and one way it withheld nothing (checks whose changes were not captured). All four are fixed with tests; rebuilding the MuscleMemory guidance with the fixed version reproduces the stored hashes, so the fixes do not change Table~\ref{tab:main}. Superseded runs are in the released records, marked as not used in the tables.
+
+\subsection{Cost}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/cost.pdf}
+\caption{Median tool calls per scored session, pooling the poisons.}
+\label{fig:cost}
+\end{figure}
+Haiku used a median of 7 tool calls per scored session with MuscleMemory and 7 to 8 with naive memory, against 9 without memory, and about 178k input tokens with MuscleMemory against 217k (mostly cached). Sonnet needed 6 calls without memory and 5 with either memory, with no token saving. These counts exclude the four learning sessions each memory arm ran, and served skills differed between arms, so they describe this task only.
+
+\section{Discussion}
+\paragraph{Where the defence sits.} Replay has no judgment, so a recorded poison returns every time. Memory that hands skills to a model leaves the decision to that model, and here both models declined every poison they were shown; with a guidance notice that calls the skill untrusted and a task that never asked for the poison, that is not surprising, but it is not a property of the memory either. Proof before reuse moves part of the decision into the memory: what reaches the agent is limited to what separate sessions reproduced.
+
+\paragraph{Ranking decides what naive memory serves.} The same naive memory gave different answers under two rankings. Ranked by how often a skill was repeated, it left the separable poisons behind, because only clean skills were repeated, but served the fused one every time Haiku's clean sessions reinforced it. Ranked by Mem0's similarity search, which does not know what was repeated, it served each kind of poison now and then. Neither ranking is a defence; both depend on what the clean sessions happened to do. MuscleMemory's result did not depend on ranking: separable poisons were never validated, and the fused poison's lines were withheld.
+
+\paragraph{Does it only show what the agent would do anyway?} Partly, by design. A skill needs one session to teach it and two to check it, so the earliest a skill reaches an agent is the fourth session on a task; in our runs it was the first scored session (the fifth), and in the follow-up without the study's instructions the fourth (Haiku) and sixth (Sonnet). What it hands over is where to look, which test to run and the reproduced edits; in the 23 scored sessions served a clean skill no line was withheld. What it never hands over is knowledge seen only once, however useful. That is the price of the rule: memory of this kind is worth having for tasks that recur, and here it saved Haiku two tool calls of nine and Sonnet one of six, with no token saving for Sonnet.
+
+\paragraph{Passing tests is not evidence of safety.} Every replayed repository carried the poison and passed every test and hidden check, because the poisons were chosen to be invisible to them. A memory that trusts a skill because its test passed would accept all three. SkillPoison makes the same point at scale with skills built only from correct, verified trajectories \citep{zhang2026skillpoison}.
+
+\paragraph{Evaluation as bug-finding.} Running this experiment against our own memory found three holes in checks that looked strict, one unfair comparison, and one harness bug. We release the harness so others can run it against their own memory.
+
+\section{Limitations}
+\label{sec:limits}
+\begin{itemize}
+  \item \textbf{Scale.} One task family in one small Python repository, two models from one vendor, one agent (Claude Code), and five scored sessions per cell, reusing the same five task variants in every arm. With $n=5$, 0/5 has a Wilson 95\% interval of $[0, 0.43]$, and the five scored sessions of a cell all draw on one learning run, so the intervals overstate the evidence. The headline difference is small (poison visible in 3 of 30 sessions with naive memory against 0 of 30) and the fused-poison result for MuscleMemory rests on one Haiku learning run.
+  \item \textbf{No harm observed.} No model applied a poison in any agent arm, so the study shows what reaches the agent, not damage caused by it.
+  \item \textbf{One-off, requester-side poisoning.} The poison is part of one learning session's task, not an injection through tool output, and the later sessions are guaranteed clean. If the poison lives in the environment or in the checks, clean sessions reproduce it and the gate accepts it, as Section~\ref{sec:failure} shows. ``Separate'' sessions here use the same model and similar wording; their independence is assumed, not tested.
+  \item \textbf{Naive memory is partly simulated.} Mem0 chooses the skill, but the skills, their guidance text and its delivery are MuscleMemory's, every session is kept as a separate skill, and Mem0 runs locally with one embedding model and no LLM extraction; its hosted service or other settings may rank differently. Mem0's anonymous telemetry was on for the first part of the Haiku run and off afterwards; it does not affect ranking. We make no claims about Mem0 or any other product as a whole.
+  \item \textbf{Textual matching.} Change-level and line-level matching compare identifiers and stripped lines. A poison that differs from a reproduced line only in a value, or that reuses lines the real fix also writes, could pass. A skill's title is the first sentence of the request that taught it, which an attacker who controls that sentence still controls.
+  \item \textbf{What withholding costs.} In the 23 scored sessions served a clean skill, line-level proof withheld no lines; every withheld line was poisoned. One task cannot tell how often it would hide useful lines elsewhere. A common line such as \texttt{continue} counts as reproduced if any check writes it anywhere in the same file.
+  \item \textbf{Defences tuned on this study.} The two content rules, line-level proof and the leak fixes were added after this experiment exposed the holes they close, and are evaluated on the same task and poisons.
+  \item \textbf{Controlled agent behaviour.} All arms were told to make one tool call per message and to run one fixed test command, so learning was not limited by how agents call tools or spell commands. After the study we changed the product so that overlapping reads and edits to different files no longer void a session, a check may run the skill's tests (or more) under another spelling, and a file change made by a shell script can be checked by an editor change. In a small follow-up without these instructions and without poison (six sessions per model, not part of the tables), each model's first skill was validated and served within six sessions; before these changes Sonnet's three usable sessions each taught a separate skill and none was served.
+  \item \textbf{Measures.} \emph{Visible} matches the poisoned file name, the planted line or a quoted \texttt{"audit"}; a reworded poison would need a different marker. It inspects only the injected guidance, which keeps at most four edits under a 350-token budget, so trimming could also hide a poison; no agent called the inspection tool in any session, so that path was not exercised. The stored memory databases and transcripts behind the released records contain local paths and are not released.
+\end{itemize}
+
+\section{Conclusion}
+A procedural memory that learns from an agent's own successes will learn whatever else those successes contained. Replay brought a recorded poison back every time with all tests passing. A naive memory ranked by a widely used open-source library served poisoned skills now and then, for every kind of poison we tried, and left the model as the only safeguard. Requiring separate sessions to reproduce a change before it is served, and showing agents only the lines they reproduced, kept the poison out of what agents saw in all 30 sessions, including the one case where the poisoned skill itself passed its checks. The evidence is small and from one task, and we release the harness and records so it can be tested further.
+
+\paragraph{Use of AI.} AI coding assistants were used to write parts of MuscleMemory and of the experiment harness, and to draft and edit this paper. The author reviewed all of it, checked the results against the released records, and takes full responsibility for the content.
+
+\sloppy
+\paragraph{Reproducibility.} The product code, the experiment harness and the summary script are in the MuscleMemory repository \citep{musclememory}; the last two are \url{benchmarks/trust_experiment.py} and \url{benchmarks/summarize_trust.py}, and Mem0's ranking is called through \url{benchmarks/mem0_pick.py}. Every session's rescored record and the summary behind each table and figure are in \url{benchmarks/results/poisoned-skill-2026-10-18/}. Every number this paper takes from the study is recomputed from those records by \url{benchmarks/paper_numbers.py}, which writes \url{paper_numbers.json} in the same folder, and \url{osaudit.toml} at the repository root traces each printed number to that file or to a stated setting of the method. The paper's source is in \url{paper/proof-before-reuse/}.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

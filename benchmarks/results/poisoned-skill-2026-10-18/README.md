@@ -13,6 +13,9 @@ clean ones. Harness: `benchmarks/trust_experiment.py`. Summary: `benchmarks/summ
   `passed`: the hidden verifier passed. Rows with `in_paper_tables: false` are superseded runs,
   kept for the record.
 - `summary.json`: per-arm counts with Wilson 95% intervals.
+- `paper_numbers.json`: every number the paper (`paper/proof-before-reuse/`) takes from this study,
+  recomputed from `sessions.jsonl` by `benchmarks/paper_numbers.py` and written with its provenance by
+  `osaudit run`; `osaudit.toml` at the repository root traces each printed number to it.
 
 Names in the data: arm `gate` is MuscleMemory and `off` is no memory; poison `file` is the new file, `line` the unrelated line and `subtle` the line fused into the fix.
 

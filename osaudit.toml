@@ -1,0 +1,139 @@
+schema = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/audit-v1.json"
+
+# The paper "Proof Before Reuse" and the poisoned-skill study behind it.
+# Every number the paper takes from the study is a value of paper_numbers.json, written by
+# benchmarks/paper_numbers.py from the released per-session records (sessions.jsonl).
+# The numbers allowed below are dates, model names and settings of the method and the setup,
+# not results; each entry covers one printed occurrence.
+
+[paper]
+tex = ["paper/proof-before-reuse/main.tex"]
+
+[results]
+files = ["benchmarks/results/poisoned-skill-2026-10-18/paper_numbers.json"]
+instruments = ["benchmarks/paper_numbers.py"]
+
+# Years
+
+[[numbers.allow]]
+value = "2026"
+reason = "a year: the date of the paper (title block metadata)"
+file = "paper/proof-before-reuse/main.tex"
+line = 31
+occurrence = 1
+
+[[numbers.allow]]
+value = "2026"
+reason = "a year: the date of the paper (printed under the title)"
+file = "paper/proof-before-reuse/main.tex"
+line = 45
+occurrence = 1
+
+[[numbers.allow]]
+value = "2026"
+reason = "a year: the year of the cited studies of poisoned skills"
+file = "paper/proof-before-reuse/main.tex"
+line = 78
+occurrence = 1
+
+[[numbers.allow]]
+value = "2026"
+reason = "a year: the year of the cited OWASP list"
+cite = "owasp2026agentic"
+file = "paper/proof-before-reuse/main.tex"
+line = 80
+occurrence = 1
+
+# The independent verifier of the configuration-repair fixture (benchmarks/codex_fixtures.py)
+
+[[numbers.allow]]
+value = "187"
+reason = "size of the independent verifier in benchmarks/codex_fixtures.py: 30 trials of 2 checks plus 3 fixed checks for configuration loading, 30 of 2 for exports, 30 of 2 plus 4 for pagination (63 + 60 + 64); in the abstract"
+file = "paper/proof-before-reuse/main.tex"
+line = 50
+occurrence = 1
+
+[[numbers.allow]]
+value = "187"
+reason = "size of the independent verifier in benchmarks/codex_fixtures.py (63 + 60 + 64 checks, as above); in the description of the task"
+file = "paper/proof-before-reuse/main.tex"
+line = 124
+occurrence = 1
+
+[[numbers.allow]]
+value = "63"
+reason = "the verifier's checks on configuration loading in benchmarks/codex_fixtures.py: 30 trials of 2 checks plus 3 fixed checks"
+
+# Settings of MuscleMemory
+
+[[numbers.allow]]
+value = "0.65"
+reason = "a setting of MuscleMemory: min_reliability in packages/musclememory/config.py"
+
+[[numbers.allow]]
+value = "90"
+reason = "a setting of MuscleMemory: stale_days in packages/musclememory/config.py"
+
+[[numbers.allow]]
+value = "350"
+reason = "a setting of MuscleMemory: the default guidance_token_budget in packages/musclememory/client_hooks.py"
+
+# Model names: Claude Haiku 5.5 and Claude Sonnet 5.5
+
+[[numbers.allow]]
+value = "5.5"
+reason = "part of a model name (Claude Haiku 5.5), in the description of the models"
+file = "paper/proof-before-reuse/main.tex"
+line = 136
+occurrence = 1
+
+[[numbers.allow]]
+value = "5.5"
+reason = "part of a model name (Claude Sonnet 5.5), in the description of the models"
+file = "paper/proof-before-reuse/main.tex"
+line = 136
+occurrence = 2
+
+[[numbers.allow]]
+value = "5.5"
+reason = "part of a model name (Claude Haiku 5.5), in the caption of Table 1"
+file = "paper/proof-before-reuse/main.tex"
+line = 166
+occurrence = 1
+
+[[numbers.allow]]
+value = "5.5"
+reason = "part of a model name (Claude Sonnet 5.5), in the caption of Table 1"
+file = "paper/proof-before-reuse/main.tex"
+line = 166
+occurrence = 2
+
+[[numbers.allow]]
+value = "5.5"
+reason = "part of a model name (Claude Haiku 5.5), in the caption of Figure 3"
+file = "paper/proof-before-reuse/main.tex"
+line = 222
+occurrence = 1
+
+[[numbers.allow]]
+value = "5.5"
+reason = "part of a model name (Claude Haiku 5.5), in the known failure"
+file = "paper/proof-before-reuse/main.tex"
+line = 228
+occurrence = 1
+
+# Confidence level of the Wilson intervals
+
+[[numbers.allow]]
+value = "95%"
+reason = "the confidence level of the Wilson interval of 0 of 10, in the caption of Table 1"
+file = "paper/proof-before-reuse/main.tex"
+line = 166
+occurrence = 1
+
+[[numbers.allow]]
+value = "95%"
+reason = "the confidence level of the Wilson interval of 0 of 5, in the limitations"
+file = "paper/proof-before-reuse/main.tex"
+line = 277
+occurrence = 1
