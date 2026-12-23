@@ -26,6 +26,15 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: memory_test
+          POSTGRES_USER: memory
+          POSTGRES_PASSWORD: test-only-password
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U memory -d memory_test" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +74,7 @@ jobs:
         env:
           MM_DATABASE_URL: sqlite://
           MM_TEST_CODEX: '0'
+          MM_TEST_POSTGRES_URL: postgresql+psycopg://memory:test-only-password@127.0.0.1:5432/memory_test
       - name: Build the packages
         run: |
           mkdir -p "$RUNNER_TEMP/npm"

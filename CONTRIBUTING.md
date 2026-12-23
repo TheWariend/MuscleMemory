@@ -61,7 +61,8 @@ branch ruleset after those checks have run at least once.
 
 1. In a pull request, raise the version in `pyproject.toml`,
    `packages/musclememory/{__init__,api,mcp_server}.py`,
-   `integrations/codex/plugin` (both `plugin.json` files) and
+   `integrations/codex/plugin/plugin.json`,
+   `integrations/codex/plugin/.codex-plugin/plugin.json` and
    `packages/sdk-typescript/package.json`, with the lockfile. Regenerate the contracts
    with `python scripts/generate_contracts.py`, and add `docs/releases/<version>.md`.
 2. After the merge, a maintainer opens **Actions → Release → Run workflow** on `main` and
