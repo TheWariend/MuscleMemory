@@ -43,6 +43,7 @@ def test_start_explains_a_busy_port(monkeypatch, tmp_path):
     monkeypatch.setenv("MM_HOME", str(tmp_path))
     (tmp_path / "config.json").write_text(json.dumps({"url": "http://127.0.0.1:1", "port": 1}))
     busy(monkeypatch, 1)
+    monkeypatch.setattr(local, "healthy", lambda url: False)
     with pytest.raises(SystemExit, match="--port"):
         local.start()
 

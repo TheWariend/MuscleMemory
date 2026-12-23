@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
-import {CleanSlateHostMemory, pruneJournals} from '../dist/node.js';
+import {CleanSlateHostMemory, NodeCaptureJournal, pruneJournals} from '../dist/node.js';
 import {CleanSlateCapture, CLEANSLATE_DEFAULT_PROFILE, CLEANSLATE_DEFAULT_EFFECTS, ObservedRun} from '../dist/index.js';
 
 test('host observes multiple turns, preserves native methods and survives an offline service', async t => {
@@ -262,6 +262,15 @@ test('background commands and workers that leave the project alone do not block 
 
 test('files changed by a worker or background command block learning', async t => {
   const other = root => () => fs.writeFileSync(path.join(root, 'app', 'other.py'), 'x = 1\n');
+  const background = root => [start('start_background_command', 'b', {command: 'npm run generate'}),
+    done('start_background_command', 'b', {success: true}, other(root))];
+  assert.ok(!await session(t, root => [...background(root), ...fix(root), ...pytest]), 'by a background command');
+  assert.ok(!await session(t, root => [
+    start('spawn_worker', 'w', {task: 'Fix', path: 'app/other.py'}, other(root)), done('spawn_worker', 'w'),
+    ...fix(root), ...pytest]), 'in a file the worker was given');
+  assert.ok(!await session(t, root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w'), ...fix(root),
+    start('execute_command', 'c', {command: 'ls'}, other(root)), done('execute_command', 'c', {success: true, exitCode: 0}),
+    ...pytest]), 'during another command');
   const worker = root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w', {success: true}, other(root))];
   assert.ok(!await session(t, root => [...worker(root), ...fix(root), ...pytest]), 'before the edit');
   assert.ok(!await session(t, root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w'),
@@ -282,10 +291,36 @@ test('journals left behind for a month are removed', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-prune-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
   const [old, recent] = ['11111111-1111-4111-8111-111111111111.json', '22222222-2222-4222-8222-222222222222.json'];
-  for (const name of [old, recent, 'notes.json']) fs.writeFileSync(path.join(dir, name), '{}');
+  const interrupted = `${old}.33333333-3333-4333-8333-333333333333.tmp`;
+  for (const name of [old, recent, interrupted, 'notes.json']) fs.writeFileSync(path.join(dir, name), '{}');
   const past = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
-  for (const name of [old, 'notes.json']) fs.utimesSync(path.join(dir, name), past, past);
-  assert.equal(pruneJournals(dir), 1);
+  for (const name of [old, interrupted, 'notes.json']) fs.utimesSync(path.join(dir, name), past, past);
+  assert.equal(pruneJournals(dir), 2);
   assert.deepEqual(fs.readdirSync(dir).sort(), [recent, 'notes.json'].sort());
   assert.equal(pruneJournals(path.join(dir, 'missing')), 0);
+});
+
+test('a removed journal is not brought back by an open writer', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-removed-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const journal = new NodeCaptureJournal(path.join(dir, 'run.json'), 'a'.repeat(64));
+  const state = {run_token: 'r', events: []};
+  journal.save(state);
+  journal.remove();
+  assert.throws(() => journal.save(state), /journal_writer_conflict/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('a failed first upload is tried again when the session finishes', async t => {
+  const root = gitProject();
+  const {calls, url} = await learningServer(t);
+  const realFetch = globalThis.fetch;
+  let down = true;
+  globalThis.fetch = (...args) => down ? Promise.reject(new Error('offline')) : realFetch(...args);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const memory = hostFor(t, url, root);
+  memory.warn = () => { down = false; };  // the server is back right after the first failure
+  const native = {async *run() { for (const {run, ...part} of [...fix(root), ...pytest]) { yield part; run?.(); } }};
+  for await (const _ of memory.attach(native).run('Fix rounding')) { /* drain */ }
+  assert.ok(calls.some(call => call.url.includes('/auto-learn')));
 });

@@ -140,6 +140,8 @@ export class CleanSlateCapture {
       if (start.before && after) {
         const changed = changedFiles(start.before, after).slice(0, 64);
         if (changed.length) input[WORKSPACE_CHANGES] = changed;
+        // Nested work may still be running, so these changes are not surely the command's.
+        if (changed.length && this.accounted) this.gaps.add('nested_changes_not_captured');
       }
       // Code that moved under a running test leaves it unclear which version passed.
       if ((start.overlapped || this.accounted) && isTestCommand(input.command) &&
@@ -151,9 +153,11 @@ export class CleanSlateCapture {
         else if (verdict === undefined) verified = false;
       }
     } else if (this.accounted && start.before) {
-      // An edit explains the files it names; anything else came from nested work.
+      // An edit explains the files it names; anything else came from nested work, whose
+      // own input explains nothing.
       const after = this.state();
-      const named = namedPaths(start.input, this.options.workspaceRoot?.replace(/\/+$/, ''));
+      const named = NESTED.has(part.toolName) ? new Set<string>() :
+        namedPaths(start.input, this.options.workspaceRoot?.replace(/\/+$/, ''));
       if (!after || changedFiles(start.before, after).some(file => !named.has(file))) {
         this.gaps.add('nested_changes_not_captured');
       }

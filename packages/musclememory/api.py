@@ -53,7 +53,8 @@ async def purge_regularly(service, interval=PURGE_INTERVAL_SECONDS):
     """A local install has no scheduler, so the server drops expired sessions itself."""
     while True:
         try:
-            await anyio.to_thread.run_sync(service.purge_expired)
+            # Shutdown must not wait for a locked database.
+            await anyio.to_thread.run_sync(service.purge_expired, abandon_on_cancel=True)
         except Exception:
             # Cleanup can wait for the next round; recall and capture must keep working.
             logger.exception("Could not remove expired sessions")

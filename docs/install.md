@@ -26,7 +26,8 @@ musclememory connect codex      # or claude, cursor, cleanslate
 musclememory dashboard          # opens the dashboard, already signed in
 ```
 
-If port 8080 is taken, `init` picks the next free one from 8090.
+If port 8080 is taken, `init` picks the next free one from 8090. `musclememory status`
+shows the address in use; use it wherever these docs say `127.0.0.1:8080`.
 
 Restart the agent after `connect`. To add a Ready skill to Codex or Claude Code as a
 `SKILL.md`, see [Export skills to your agents](integrations.md#export-skills-to-your-agents). Other commands:

@@ -16,7 +16,7 @@ export function pruneJournals(directory: string, days = 30): number {
   const oldest = Date.now() - days * 24 * 60 * 60 * 1000;
   let removed = 0;
   for (const name of fs.readdirSync(directory)) {
-    if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue;
+    if (!/^[a-f0-9-]{36}\.json(\.[a-f0-9-]{36}\.tmp)?$/.test(name)) continue;
     const filename = path.join(directory, name);
     try {
       const info = fs.lstatSync(filename);
@@ -67,6 +67,8 @@ export class NodeCaptureJournal {
       if (current !== this.lastDigest) throw new CaptureError('journal_writer_conflict');
       const prior = this.load();
       if (prior.run_token !== state.run_token || prior.events.length > state.events.length) throw new CaptureError('journal_writer_conflict');
+    } else if (this.lastDigest) {
+      throw new CaptureError('journal_writer_conflict');  // delivered and removed; do not bring it back
     }
     const temporary = `${this.filename}.${crypto.randomUUID()}.tmp`;
     try {

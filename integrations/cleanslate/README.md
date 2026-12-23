@@ -64,7 +64,7 @@ To check it works, run a task and look at the dashboard's **Activity** page.
   if the project stayed the same while it ran next to another command. Edits that
   overlap other changes, and unmapped or unfinished tools, mark a session incomplete.
 - Spawned workers and background commands are fine while they leave the project's
-  files alone. If they change files, or `workspaceRoot` is missing, the session is
+  files alone, but a test run in the background never counts. If they change files, or `workspaceRoot` is missing, the session is
   incomplete: their own steps are not recorded.
 - A journal is deleted once the server has the whole session. Undelivered ones are
   kept for 30 days.

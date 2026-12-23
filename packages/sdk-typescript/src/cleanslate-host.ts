@@ -100,11 +100,11 @@ export class CleanSlateHostMemory {
     try { yield* capture ? capture.capture(source) : source; }
     finally {
       if (capture) {
+        try { await capture.run.flush(); } catch { this.warn(); }
         try {
-          await capture.run.flush();
           // Tests passed after the last change: learn from it, or count it as a check.
           await capture.finishIfVerified(this.handedOver);
-          journal?.remove();
+          if (!capture.run.pending_count) journal?.remove();
         } catch { this.warn(); }  // the journal keeps what the server has not taken
         if (this.active === capture) { this.active = undefined; this.recalled = undefined; }
       }
