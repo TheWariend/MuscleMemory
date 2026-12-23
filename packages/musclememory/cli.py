@@ -72,6 +72,12 @@ def main():
     browser.add_argument("--log", help="Append redacted tool calls as JSON lines")
     dash = sub.add_parser("dashboard", help="Open the dashboard, already signed in")
     dash.add_argument("--no-browser", action="store_true", help="Print the sign-in link instead")
+    login = sub.add_parser("login", help="Save learned skills to your thewariend.com account")
+    login.add_argument("--key", help="Use an API key from the website instead of the browser")
+    login.add_argument("--name", help="What to call this computer on the website")
+    login.add_argument("--no-browser", action="store_true", help="Print the sign-in link instead")
+    logout = sub.add_parser("logout", help="Stop saving skills online")
+    logout.add_argument("--delete", action="store_true", help="Also delete the online copy")
     export = sub.add_parser("export", help="Add a Ready skill to Codex or Claude Code as SKILL.md")
     export.add_argument("skill", help="The skill id (procedure token)")
     export.add_argument("--to", dest="target", choices=["codex", "claude"], required=True)
@@ -107,6 +113,21 @@ def main():
         from . import local
 
         local.export(arguments.skill, arguments.target)
+        return
+    if arguments.command in {"login", "logout"}:
+        from . import online
+
+        try:
+            if arguments.command == "login":
+                online.login(
+                    arguments.key or os.getenv("MM_ONLINE_KEY"),
+                    arguments.name,
+                    open_browser=not arguments.no_browser,
+                )
+            else:
+                online.logout(delete=arguments.delete)
+        except online.OnlineError as error:
+            raise SystemExit(str(error)) from None
         return
     if arguments.command in {"init", "start", "stop", "status", "connect", "dashboard"}:
         from . import local

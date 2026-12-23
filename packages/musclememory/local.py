@@ -163,6 +163,9 @@ def status():
         else []
     )
     print("  Agents     " + (", ".join(NAMES.get(a, a) for a in connected) or "none yet"))
+    from .online import status_line
+
+    print("  Online     " + status_line())
 
 
 def agent_key(service, settings_file, agent):

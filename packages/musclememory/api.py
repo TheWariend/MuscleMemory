@@ -31,6 +31,7 @@ from .core import (
     Token,
 )
 from .mcp_server import build_mcp
+from .online import OnlineSync
 from .service import MemoryService, conflict_error
 
 SkillAgent = Literal["codex", "claude"]
@@ -169,6 +170,14 @@ def create_app(service=None):
             session.execute(text("SELECT key_id FROM credentials LIMIT 1"))
         if service.settings.learning_background:
             service.learning_queue.start()
+        # Only a personal install can be connected to an account; see online.py.
+        online = (
+            OnlineSync(service)
+            if service.settings.deployment_mode == "local" and service.settings.preferences_path
+            else None
+        )
+        if online:
+            online.start()
         try:
             async with mcp.session_manager.run(), anyio.create_task_group() as tasks:
                 if service.settings.deployment_mode == "local":
@@ -176,11 +185,13 @@ def create_app(service=None):
                 yield
                 tasks.cancel_scope.cancel()
         finally:
+            if online:
+                online.close()
             service.learning_queue.close()
 
     app = FastAPI(
         title="MuscleMemory by TheWariend",
-        version="0.1.9",
+        version="0.1.10",
         lifespan=lifespan,
         description="Your AI agents learn by doing. REST contract v1.",
         # The API reference lives on the website; the strict CSP here would block

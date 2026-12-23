@@ -14,6 +14,13 @@ recognize arbitrary secrets embedded in innocuous prose; do not submit them.
 Payloads are bounded by batch, event, depth, and HTTP size limits. REST validation
 errors omit input values. Provider error bodies are not surfaced.
 
+Saving skills online is off until `musclememory login`. It then sends an allow-listed copy
+of each learned skill, redacted once more, to the signed-in person's account over HTTPS.
+Recorded sessions and requests are not sent. The copy includes code excerpts, commands and
+file paths. The key is kept in `online.json` (mode 0600). A key approved in the browser can
+only add, update and remove that computer's skills; an API key made on the website can also
+read the account's skills. Only a personal local install can use this, never a hosted server.
+
 Optional Python journals contain sanitized execution data in private mode-0600
 SQLite files; plaintext API credentials are never journaled. Recovery is bound to
 the same endpoint and credential identity. Protect parent directories and encrypted

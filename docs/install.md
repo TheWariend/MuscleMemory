@@ -38,6 +38,31 @@ musclememory stop
 musclememory init --port 8095   # use another port, then connect your agents again
 ```
 
+### Save skills online
+
+This is optional and off by default. It lets you see your skills from any browser at
+[thewariend.com/musclememory/dashboard](https://thewariend.com/musclememory/dashboard).
+
+```sh
+musclememory login             # opens your browser, which asks before anything is uploaded
+musclememory logout            # stops; add --delete to delete this computer's online copy too
+```
+
+On a computer without a browser, create an API key on that page and run
+`musclememory login --key <key>`, or set `MM_ONLINE_KEY`.
+
+While it is on, the local server uploads learned skills when they change. This covers every
+project and every connected agent on the computer.
+
+- **Uploaded:** each skill's name, steps, commands, file paths and the pieces of code it
+  changed, its method notes and check results, the workspace name, the agent that learned
+  it, and the computer's name. Known secret formats are removed first.
+- **Never uploaded:** recorded sessions and what you wrote to your agent.
+
+Recall still happens on your computer. Skills online are a copy: deleting one there leaves
+it here, and it isn't uploaded again. Deleting one here deletes the copy too. An account
+holds 500 skills for free; more stay on your computer.
+
 Everything private lives in `~/.musclememory`. Set `MM_HOME` to use another folder.
 
 | Path | What it is |
@@ -47,6 +72,7 @@ Everything private lives in `~/.musclememory`. Set `MM_HOME` to use another fold
 | `keys/<agent>.env` | One key per connected agent, owner-only (0600) |
 | `hooks/<agent>.json` | Hook settings for that agent, plus its private capture queue |
 | `cleanslate.json` | CleanSlate host config, when connected |
+| `online.json`, `online-state.json` | The online connection and what was uploaded, after `musclememory login` |
 | `server.log`, `server.pid` | Background server output and process ID |
 
 ## From source

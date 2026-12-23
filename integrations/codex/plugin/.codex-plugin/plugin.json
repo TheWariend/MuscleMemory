@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "musclememory",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Procedural memory for coding agents, with proof before reuse.",
   "author": {
     "name": "TheWariend",

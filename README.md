@@ -112,6 +112,9 @@ flowchart LR
   Proven skills can also be exported to Codex or Claude Code as `SKILL.md`.
 - **Local and open.** SQLite and a small on-device model by default: no account and no
   outside calls. Use PostgreSQL with pgvector for teams.
+- **Online if you want it.** `musclememory login` saves a copy of your learned skills to
+  your thewariend.com account, from every connected agent. It is off until you agree in
+  the browser. [What is uploaded](https://github.com/TheWariend/MuscleMemory/blob/main/docs/install.md#save-skills-online).
 
 More detail in [How it works](https://github.com/TheWariend/MuscleMemory/blob/main/docs/how-it-works.md).
 
