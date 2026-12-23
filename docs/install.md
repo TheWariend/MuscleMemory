@@ -44,15 +44,19 @@ This is optional and off by default. It lets you see your skills from any browse
 [thewariend.com/musclememory/dashboard](https://thewariend.com/musclememory/dashboard).
 
 ```sh
-musclememory login             # opens your browser, which asks before anything is uploaded
+musclememory login             # opens your browser, which asks before any skill is uploaded
 musclememory logout            # stops; add --delete to delete this computer's online copy too
 ```
 
+The sign-in itself sends the computer's name and a random device ID, so the page can show
+which computer is asking.
+
 On a computer without a browser, create an API key on that page and run
-`musclememory login --key <key>`, or set `MM_ONLINE_KEY`.
+`musclememory login --key`, which asks for it, or set `MM_ONLINE_KEY`. This turns saving on
+right away, without the question in the browser.
 
 While it is on, the local server uploads learned skills when they change. This covers every
-project and every connected agent on the computer.
+project and agent that uses this server. A second setup with its own `MM_HOME` is separate.
 
 - **Uploaded:** each skill's name, steps, commands, file paths and the pieces of code it
   changed, its method notes and check results, the workspace name, the agent that learned

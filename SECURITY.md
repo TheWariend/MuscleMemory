@@ -15,7 +15,8 @@ Payloads are bounded by batch, event, depth, and HTTP size limits. REST validati
 errors omit input values. Provider error bodies are not surfaced.
 
 Saving skills online is off until `musclememory login`. It then sends an allow-listed copy
-of each learned skill, redacted once more, to the signed-in person's account over HTTPS.
+of each learned skill, redacted once more, to the signed-in person's account over HTTPS
+(plain HTTP is accepted only for an address on the same computer).
 Recorded sessions and requests are not sent. The copy includes code excerpts, commands and
 file paths. The key is kept in `online.json` (mode 0600). A key approved in the browser can
 only add, update and remove that computer's skills; an API key made on the website can also

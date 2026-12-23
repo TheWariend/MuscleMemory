@@ -1,4 +1,5 @@
 import argparse
+import getpass
 import json
 import os
 from pathlib import Path
@@ -73,7 +74,12 @@ def main():
     dash = sub.add_parser("dashboard", help="Open the dashboard, already signed in")
     dash.add_argument("--no-browser", action="store_true", help="Print the sign-in link instead")
     login = sub.add_parser("login", help="Save learned skills to your thewariend.com account")
-    login.add_argument("--key", help="Use an API key from the website instead of the browser")
+    login.add_argument(
+        "--key",
+        nargs="?",
+        const="",
+        help="Use an API key from the website instead of the browser; asks for it if left out",
+    )
     login.add_argument("--name", help="What to call this computer on the website")
     login.add_argument("--no-browser", action="store_true", help="Print the sign-in link instead")
     logout = sub.add_parser("logout", help="Stop saving skills online")
@@ -119,8 +125,14 @@ def main():
 
         try:
             if arguments.command == "login":
+                key = arguments.key or os.getenv("MM_ONLINE_KEY")
+                if arguments.key is not None and not key:
+                    # Typed here, it stays out of the shell history and process list.
+                    key = getpass.getpass("API key: ").strip()
+                    if not key:
+                        raise SystemExit("No key was given")
                 online.login(
-                    arguments.key or os.getenv("MM_ONLINE_KEY"),
+                    key,
                     arguments.name,
                     open_browser=not arguments.no_browser,
                 )

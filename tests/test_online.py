@@ -46,6 +46,8 @@ class Account:
             return httpx.Response(200, json={"key": "mmo_browser", "account": "a@example.com"})
         if path == "/computer" and method == "POST":
             return httpx.Response(200, json={"account": "a@example.com"})
+        if path == "/computer" and method == "DELETE" and params["skills"]:
+            self.skills.clear()
         if path == "/sync":
             results = {}
             for skill in json["skills"]:
@@ -224,15 +226,28 @@ def test_signing_out(service, principal, account, capsys):
     device = online.read(online.CONNECTION)["device"]
     online.logout(delete=True)
     assert account.requests[-1][4] == {"device": device, "skills": 1}
+    assert account.skills == {}
     assert online.read(online.CONNECTION) == {"device": device}
     assert online.status_line().startswith("off.")
 
 
-@pytest.mark.parametrize("url", ["http://evil.example", "https://user:pass@evil.example"])
+def test_an_ended_key_never_claims_the_online_copy_was_deleted(account, monkeypatch):
+    online.login("mmo_key", computer="Laptop")
+    account.status = 401
+    with pytest.raises(online.OnlineError, match="was not deleted"):
+        online.logout(delete=True)
+    assert "key" not in online.read(online.CONNECTION)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://evil.example", "https://user:pass@evil.example", "file://localhost/etc/hosts"],
+)
 def test_the_key_only_travels_over_https(monkeypatch, url):
     monkeypatch.setenv("MM_ONLINE_URL", url)
     with pytest.raises(online.OnlineError):
         online.endpoint()
+    assert not online.private_address(url)
 
 
 def test_signing_in_again_does_not_wait_out_an_earlier_failure(monkeypatch, tmp_path):

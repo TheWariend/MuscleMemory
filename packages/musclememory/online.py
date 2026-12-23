@@ -60,11 +60,16 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def private_address(url):
+    """HTTPS, or plain HTTP that never leaves this computer."""
+    parts = urlsplit(url)
+    local = parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost", "::1"}
+    return (parts.scheme == "https" or local) and parts.username is None
+
+
 def endpoint():
     url = os.getenv("MM_ONLINE_URL", DEFAULT_API).rstrip("/")
-    parts = urlsplit(url)
-    local = parts.hostname in {"127.0.0.1", "localhost", "::1"}
-    if (parts.scheme != "https" and not (parts.scheme == "http" and local)) or parts.username:
+    if not private_address(url):
         raise OnlineError("MM_ONLINE_URL must be an HTTPS address without a user name")
     return url
 
@@ -388,8 +393,7 @@ def login(key=None, computer=None, open_browser=True):
 def browser_login(api, device, computer, open_browser):
     _, started = call("POST", api + "/connect", json={"device": device, "computer": computer})
     url = str(started.get("url") or "")
-    parts = urlsplit(url)
-    if parts.scheme != "https" and parts.hostname not in {"127.0.0.1", "localhost"}:
+    if not private_address(url):
         raise OnlineError("The sign-in address was not secure")
     print(f"Sign in with your browser, and check that it shows this code: {started['check']}")
     if not (open_browser and webbrowser.open(url)):
@@ -427,6 +431,14 @@ def logout(delete=False):
             params={"device": connection["device"], "skills": int(delete)},
         )
     except OnlineError as error:
+        if error.status == 401 and delete:
+            # The key ended, so trying again cannot help; the website still can.
+            write(CONNECTION, {"device": connection["device"], "ended": True})
+            (home() / STATE).unlink(missing_ok=True)
+            raise OnlineError(
+                "This computer was already turned off, so its online copy was not deleted. "
+                "Delete it at https://thewariend.com/musclememory/dashboard"
+            ) from None
         if error.status != 401:
             if delete:
                 raise OnlineError(f"The online copy was not deleted: {error}") from None

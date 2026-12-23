@@ -114,7 +114,7 @@ flowchart LR
   outside calls. Use PostgreSQL with pgvector for teams.
 - **Online if you want it.** `musclememory login` saves a copy of your learned skills to
   your thewariend.com account, from every connected agent. It is off until you agree in
-  the browser. [What is uploaded](https://github.com/TheWariend/MuscleMemory/blob/main/docs/install.md#save-skills-online).
+  the browser, or connect with an API key. [What is uploaded](https://github.com/TheWariend/MuscleMemory/blob/main/docs/install.md#save-skills-online).
 
 More detail in [How it works](https://github.com/TheWariend/MuscleMemory/blob/main/docs/how-it-works.md).
 
