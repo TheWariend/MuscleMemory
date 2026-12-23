@@ -56,3 +56,19 @@ the Cubic GitHub App for this repository. Installing a workflow file alone does
 not activate that service. AI review does not replace passing checks or maintainer
 review. Maintainers can require `lint`, `backend`, `frontend`, and `secrets` in a
 branch ruleset after those checks have run at least once.
+
+## Releases
+
+1. In a pull request, raise the version in `pyproject.toml`,
+   `packages/musclememory/{__init__,api,mcp_server}.py`,
+   `integrations/codex/plugin/plugin.json`,
+   `integrations/codex/plugin/.codex-plugin/plugin.json` and
+   `packages/sdk-typescript/package.json`, with the lockfile. Regenerate the contracts
+   with `python scripts/generate_contracts.py`, and add `docs/releases/<version>.md`.
+2. After the merge, a maintainer opens **Actions → Release → Run workflow** on `main` and
+   types the version. Merging alone publishes nothing.
+
+The workflow tests and builds both packages, publishes them to PyPI and npm, and creates
+the GitHub release. PyPI and npm trust `release.yml` in this repository, so there are no
+tokens to store. Versions that are already published are skipped, so a failed run can be
+repeated.
