@@ -60,8 +60,14 @@ To check it works, run a task and look at the dashboard's **Activity** page.
 - The CleanSlate CLI and desktop app wire this up when `CLEANSLATE_MUSCLEMEMORY_CONFIG`
   is set. Custom hosts can call `capture.finishIfVerified(hint)` themselves, or
   `capture.finish(true)` after their own check. See [capture.example.mjs](capture.example.mjs).
-- Spawned workers, background commands, and unmapped, overlapping or unfinished
-  tools mark a session incomplete.
+- Reads can overlap anything, and commands can overlap each other. A test counts only
+  if the project stayed the same while it ran next to another command. Edits that
+  overlap other changes, and unmapped or unfinished tools, mark a session incomplete.
+- Spawned workers and background commands are fine while they leave the project's
+  files alone, but a test run in the background never counts. If they change files, or `workspaceRoot` is missing, the session is
+  incomplete: their own steps are not recorded.
+- A journal is deleted once the server has the whole session. Undelivered ones are
+  kept for 30 days.
 - Keep the key and journals outside agent workspaces and command sandboxes.
 
 **Remove it:** unset the two variables, revoke the key on the **API keys** page,

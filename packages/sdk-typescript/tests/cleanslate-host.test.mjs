@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
-import {CleanSlateHostMemory} from '../dist/node.js';
+import {CleanSlateHostMemory, NodeCaptureJournal, pruneJournals} from '../dist/node.js';
 import {CleanSlateCapture, CLEANSLATE_DEFAULT_PROFILE, CLEANSLATE_DEFAULT_EFFECTS, ObservedRun} from '../dist/index.js';
 
 test('host observes multiple turns, preserves native methods and survives an offline service', async t => {
@@ -50,6 +50,7 @@ test('host observes multiple turns, preserves native methods and survives an off
   await new Promise(resolve => server.close(resolve));
   for await (const _ of observed.run('Offline task')) {}
   assert.equal(warnings,1);
+  assert.equal(fs.readdirSync(state).length,1,'only the undelivered session keeps a journal');
   const journals = fs.readdirSync(state).map(name => JSON.parse(fs.readFileSync(path.join(state,name),'utf8')));
   assert.equal(journals.filter(j => j.state.acknowledged_count===0).length,1);
   assert.ok(journals.every(j => !JSON.stringify(j).includes('private-key')));
@@ -199,4 +200,127 @@ test('editing only documentation after the tests passed keeps the session verifi
   ];
   assert.equal(verifiedSuccess(history), 'e2');
   assert.equal(verifiedSuccess([...history, tool('e4', 'filesystem.edit', {path: 'tests/test_rounding.py'})]), null);
+});
+
+const edit = (root, content = 'def cents(x):\n    return round(x)\n') =>
+  () => fs.writeFileSync(path.join(root, 'app', 'rounding.py'), content);
+const start = (toolName, toolCallId, input, run) => ({type: 'tool_start', toolName, toolCallId, input, run});
+const done = (toolName, toolCallId, result = {success: true}, run) => ({type: 'tool_result', toolName, toolCallId, result, run});
+const passed = {success: true, exitCode: 0, stdout: '3 passed in 0.1s'};
+
+/** Drive one session; `run` is what happens in the project right after a part. */
+async function session(t, build) {
+  const root = gitProject();
+  const {calls, url} = await learningServer(t);
+  const memory = hostFor(t, url, root);
+  const native = {async *run() {
+    for (const {run, ...part} of build(root)) { yield part; run?.(); }
+  }};
+  for await (const _ of memory.attach(native).run('Fix rounding')) { /* drain */ }
+  return calls.some(call => call.url.includes('/auto-learn'));
+}
+const fix = root => [
+  start('apply_edit', 'fix', {path: path.join(root, 'app', 'rounding.py')}, edit(root)), done('apply_edit', 'fix')];
+const pytest = [start('execute_command', 'test', {command: 'pytest -q'}), done('execute_command', 'test', passed)];
+
+test('overlapping reads, searches and commands still teach a skill', async t => {
+  assert.ok(await session(t, root => [
+    start('read_file', 'a', {path: 'app/rounding.py'}), start('web_search', 'b', {query: 'rounding'}),
+    done('read_file', 'a'), done('web_search', 'b'),
+    ...fix(root),
+    start('execute_command', 'c', {command: 'pytest -q'}), start('execute_command', 'd', {command: 'ruff check .'}),
+    done('execute_command', 'd', {success: true, exitCode: 0}), done('execute_command', 'c', passed),
+  ]));
+});
+
+test('a test that overlaps a code change proves nothing', async t => {
+  assert.ok(!await session(t, root => [
+    ...fix(root),
+    start('execute_command', 'c', {command: './rewrite.sh'}),
+    start('execute_command', 'd', {command: 'pytest -q'}, edit(root, 'def cents(x):\n    return 0\n')),
+    done('execute_command', 'c', {success: true, exitCode: 0}), done('execute_command', 'd', passed),
+  ]));
+  assert.ok(!await session(t, root => [
+    start('execute_command', 'd', {command: 'pytest -q'}),
+    start('apply_edit', 'fix', {path: 'app/rounding.py'}, edit(root)),
+    done('apply_edit', 'fix'), done('execute_command', 'd', passed),
+  ]));
+});
+
+test('background commands and workers that leave the project alone do not block learning', async t => {
+  const nested = [
+    start('start_background_command', 'bg', {command: 'npm run dev'}), done('start_background_command', 'bg'),
+    start('spawn_worker', 'w', {task: 'Find callers'}), done('spawn_worker', 'w'),
+    start('wait_worker', 'x', {}), done('wait_worker', 'x'),
+  ];
+  assert.ok(await session(t, root => [...nested, ...fix(root), ...pytest]));
+  // Edit tools that take several files name them inside a list.
+  assert.ok(await session(t, root => [...nested,
+    start('multi_file_replace', 'fix', {edits: [{path: path.join(root, 'app', 'rounding.py')}]}, edit(root)),
+    done('multi_file_replace', 'fix'), ...pytest]));
+});
+
+test('files changed by a worker or background command block learning', async t => {
+  const other = root => () => fs.writeFileSync(path.join(root, 'app', 'other.py'), 'x = 1\n');
+  const background = root => [start('start_background_command', 'b', {command: 'npm run generate'}),
+    done('start_background_command', 'b', {success: true}, other(root))];
+  assert.ok(!await session(t, root => [...background(root), ...fix(root), ...pytest]), 'by a background command');
+  assert.ok(!await session(t, root => [
+    start('spawn_worker', 'w', {task: 'Fix', path: 'app/other.py'}, other(root)), done('spawn_worker', 'w'),
+    ...fix(root), ...pytest]), 'in a file the worker was given');
+  assert.ok(!await session(t, root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w'), ...fix(root),
+    start('execute_command', 'c', {command: 'ls'}, other(root)), done('execute_command', 'c', {success: true, exitCode: 0}),
+    ...pytest]), 'during another command');
+  const worker = root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w', {success: true}, other(root))];
+  assert.ok(!await session(t, root => [...worker(root), ...fix(root), ...pytest]), 'before the edit');
+  assert.ok(!await session(t, root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w'),
+    start('apply_edit', 'fix', {path: 'app/rounding.py'}, () => { edit(root)(); other(root)(); }),
+    done('apply_edit', 'fix'), ...pytest]), 'during the edit');
+  assert.ok(!await session(t, root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w'), ...fix(root),
+    start('execute_command', 'test', {command: 'pytest -q'}, other(root)), done('execute_command', 'test', passed)]), 'during the test');
+  assert.ok(!await session(t, root => [start('spawn_worker', 'w', {task: 'Fix'}), done('spawn_worker', 'w'), ...fix(root),
+    pytest[0], {...pytest[1], run: other(root)}]), 'after the test');
+});
+
+test('a test started in the background is not a passing test', async t => {
+  assert.ok(!await session(t, root => [...fix(root),
+    start('start_background_command', 'bg', {command: 'pytest -q'}), done('start_background_command', 'bg')]));
+});
+
+test('journals left behind for a month are removed', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-prune-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const [old, recent] = ['11111111-1111-4111-8111-111111111111.json', '22222222-2222-4222-8222-222222222222.json'];
+  const interrupted = `${old}.33333333-3333-4333-8333-333333333333.tmp`;
+  for (const name of [old, recent, interrupted, 'notes.json']) fs.writeFileSync(path.join(dir, name), '{}');
+  const past = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+  for (const name of [old, interrupted, 'notes.json']) fs.utimesSync(path.join(dir, name), past, past);
+  assert.equal(pruneJournals(dir), 2);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [recent, 'notes.json'].sort());
+  assert.equal(pruneJournals(path.join(dir, 'missing')), 0);
+});
+
+test('a removed journal is not brought back by an open writer', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-removed-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const journal = new NodeCaptureJournal(path.join(dir, 'run.json'), 'a'.repeat(64));
+  const state = {run_token: 'r', events: []};
+  journal.save(state);
+  journal.remove();
+  assert.throws(() => journal.save(state), /journal_writer_conflict/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('a failed first upload is tried again when the session finishes', async t => {
+  const root = gitProject();
+  const {calls, url} = await learningServer(t);
+  const realFetch = globalThis.fetch;
+  let down = true;
+  globalThis.fetch = (...args) => down ? Promise.reject(new Error('offline')) : realFetch(...args);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const memory = hostFor(t, url, root);
+  memory.warn = () => { down = false; };  // the server is back right after the first failure
+  const native = {async *run() { for (const {run, ...part} of [...fix(root), ...pytest]) { yield part; run?.(); } }};
+  for await (const _ of memory.attach(native).run('Fix rounding')) { /* drain */ }
+  assert.ok(calls.some(call => call.url.includes('/auto-learn')));
 });

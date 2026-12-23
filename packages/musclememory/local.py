@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 
+DEFAULT_PORT = 8080
 AGENTS = ("claude", "codex", "cursor", "cleanslate")
 NAMES = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "cleanslate": "CleanSlate"}
 
@@ -53,7 +54,22 @@ def healthy(url):
         return False
 
 
-def init(port=8080, namespace="default"):
+def port_in_use(port):
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def choose_port(existing):
+    """Keep the port agents already use; a new setup takes 8080 or the next free one."""
+    if "port" in existing:
+        return existing["port"]
+    for port in (DEFAULT_PORT, *range(8090, 8110)):
+        if not port_in_use(port):
+            return port
+    raise SystemExit("Ports 8080 and 8090-8109 are busy. Run: musclememory init --port <port>")
+
+
+def init(port=None, namespace="default"):
     from .cli import migrate
     from .config import Settings
     from .retrieval import Embeddings
@@ -67,6 +83,7 @@ def init(port=8080, namespace="default"):
         if (folder / "config.json").exists()
         else {}
     )
+    port = port or choose_port(existing)
     settings_file = {
         "url": f"http://127.0.0.1:{port}",
         "port": port,
@@ -96,11 +113,11 @@ def start():
     if healthy(url):
         print(f"MuscleMemory is already running at {url}")
         return
-    with socket.socket() as probe:
-        if probe.connect_ex(("127.0.0.1", settings_file["port"])) == 0:
-            raise SystemExit(
-                f"Port {settings_file['port']} is busy. Run: musclememory init --port 8090"
-            )
+    if port_in_use(settings_file["port"]):
+        raise SystemExit(
+            f"Port {settings_file['port']} is busy. Run: musclememory init --port <another port>, "
+            "then connect your agents again"
+        )
     environment = {**os.environ, "MM_DATABASE_URL": settings_file["database_url"]}
     log = open(home() / "server.log", "ab")  # noqa: SIM115 - handed to the child process
     process = subprocess.Popen(

@@ -7,7 +7,7 @@ import {statSync} from 'node:fs';
 import {MuscleMemoryClient} from './index.js';
 import {CleanSlateCapture, type CleanSlatePart} from './cleanslate.js';
 import {CLEANSLATE_DEFAULT_PROFILE, CLEANSLATE_DEFAULT_EFFECTS} from './cleanslate-defaults.js';
-import {NodeCaptureJournal, captureIdentity} from './node.js';
+import {NodeCaptureJournal, captureIdentity, pruneJournals} from './node.js';
 import type {RuntimeProfile} from './contracts.js';
 
 interface HostConfiguration {
@@ -80,17 +80,19 @@ export class CleanSlateHostMemory {
 
   private async *capture<T extends CleanSlatePart>(intent: string, source: AsyncIterable<T>): AsyncGenerator<T> {
     let capture: CleanSlateCapture | undefined;
+    let journal: NodeCaptureJournal | undefined;
     try {
       const config = await this.config();
       if (config && !this.active) {
         const client = new MuscleMemoryClient(config.url, config.api_key, fetch, 2000);
-        const journal = new NodeCaptureJournal(path.join(this.stateRoot, `${randomUUID()}.json`),
+        journal = new NodeCaptureJournal(path.join(this.stateRoot, `${randomUUID()}.json`),
           captureIdentity(config.url, config.api_key));
         capture = new CleanSlateCapture(client, intent,
           config.profile ?? {...CLEANSLATE_DEFAULT_PROFILE, permissions: []}, config.namespace,
           {effects: config.effects ?? CLEANSLATE_DEFAULT_EFFECTS, checkpoint: journal.save, onCaptureError: () => this.warn(),
             workspaceRoot: this.workspaceRoot, workspaceState: () => this.workspaceState()});
         this.active = capture;
+        pruneJournals(this.stateRoot);
         this.recalled = undefined;
         this.handedOver = undefined;
       }
@@ -99,8 +101,11 @@ export class CleanSlateHostMemory {
     finally {
       if (capture) {
         try { await capture.run.flush(); } catch { this.warn(); }
-        // Tests passed after the last change: learn from it, or count it as a check.
-        try { await capture.finishIfVerified(this.handedOver); } catch { this.warn(); }
+        try {
+          // Tests passed after the last change: learn from it, or count it as a check.
+          await capture.finishIfVerified(this.handedOver);
+          if (!capture.run.pending_count) journal?.remove();
+        } catch { this.warn(); }  // the journal keeps what the server has not taken
         if (this.active === capture) { this.active = undefined; this.recalled = undefined; }
       }
     }
