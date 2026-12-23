@@ -26,13 +26,15 @@ musclememory connect codex      # or claude, cursor, cleanslate
 musclememory dashboard          # opens the dashboard, already signed in
 ```
 
+If port 8080 is taken, `init` picks the next free one from 8090.
+
 Restart the agent after `connect`. To add a Ready skill to Codex or Claude Code as a
 `SKILL.md`, see [Export skills to your agents](integrations.md#export-skills-to-your-agents). Other commands:
 
 ```sh
 musclememory status             # running or stopped, and which agents are connected
 musclememory stop
-musclememory init --port 8090   # use another port
+musclememory init --port 8095   # use another port, then connect your agents again
 ```
 
 Everything private lives in `~/.musclememory`. Set `MM_HOME` to use another folder.
@@ -232,7 +234,8 @@ checks are kept:
 MM_API_KEY=<admin key> musclememory reindex --namespace default
 ```
 
-Run `musclememory purge` from a scheduler to delete expired sessions for good.
+A local server deletes expired sessions by itself, at start and once a day. In hosted
+mode, run `musclememory purge` from a scheduler.
 
 ## Running it remotely
 

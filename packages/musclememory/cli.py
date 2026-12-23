@@ -52,7 +52,7 @@ def main():
     )
     hooks.add_argument("--older-days", type=int, default=7)
     init = sub.add_parser("init", help="Set up MuscleMemory in ~/.musclememory")
-    init.add_argument("--port", type=int, default=8080)
+    init.add_argument("--port", type=int, help="Defaults to 8080, or the next free port")
     init.add_argument("--namespace", default="default")
     sub.add_parser("start", help="Start MuscleMemory in the background")
     sub.add_parser("stop", help="Stop the background MuscleMemory")

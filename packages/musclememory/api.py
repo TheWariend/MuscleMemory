@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -35,6 +36,10 @@ from .service import MemoryService, conflict_error
 SkillAgent = Literal["codex", "claude"]
 
 
+PURGE_INTERVAL_SECONDS = 24 * 60 * 60
+
+logger = logging.getLogger(__name__)
+
 API_REFERENCE = "https://thewariend.com/musclememory/api"
 
 
@@ -42,6 +47,17 @@ def dashboard_dir():
     """The built dashboard: the source checkout's build, else the copy in the wheel."""
     built = Path(__file__).resolve().parents[2] / "apps/dashboard/dist"
     return built if built.is_dir() else Path(__file__).with_name("static")
+
+
+async def purge_regularly(service, interval=PURGE_INTERVAL_SECONDS):
+    """A local install has no scheduler, so the server drops expired sessions itself."""
+    while True:
+        try:
+            await anyio.to_thread.run_sync(service.purge_expired)
+        except Exception:
+            # Cleanup can wait for the next round; recall and capture must keep working.
+            logger.exception("Could not remove expired sessions")
+        await anyio.sleep(interval)
 
 
 class SecurityBoundary:
@@ -153,8 +169,11 @@ def create_app(service=None):
         if service.settings.learning_background:
             service.learning_queue.start()
         try:
-            async with mcp.session_manager.run():
+            async with mcp.session_manager.run(), anyio.create_task_group() as tasks:
+                if service.settings.deployment_mode == "local":
+                    tasks.start_soon(purge_regularly, service)
                 yield
+                tasks.cancel_scope.cancel()
         finally:
             service.learning_queue.close()
 
